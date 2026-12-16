@@ -17,7 +17,10 @@ import {
 import { printGroupedTasks } from "./tree-display.js";
 import { getGitHubIssueNumber } from "../core/github/index.js";
 import { getIncompleteBlockerIds } from "../core/task-relationships.js";
-import { TaskService } from "../core/task-service.js";
+import {
+  compareTasksByPriorityAndCreated,
+  TaskService,
+} from "../core/task-service.js";
 
 /**
  * Get GitHub issue number for a task, walking up the parent chain if needed.
@@ -51,7 +54,7 @@ function printTaskTree(
 ): void {
   const children = tasks
     .filter((t) => t.parent_id === parentId)
-    .toSorted((a, b) => a.priority - b.priority);
+    .toSorted(compareTasksByPriorityAndCreated);
 
   for (let i = 0; i < children.length; i++) {
     const task = children[i];
@@ -296,6 +299,7 @@ ${colors.bold}EXAMPLES:${colors.reset}
     // Filtered results: group by parent (like dex status)
     printGroupedTasks(filteredTasks, allTasks, filteredTasks.length, {
       maxWidth,
+      sortTasks: compareTasksByPriorityAndCreated,
       getBlockedByIds: (task) => getIncompleteBlockerIds(allTasks, task),
       getGithubIssue: (task) => getGithubIssueFromAncestors(task, allTasks),
     });

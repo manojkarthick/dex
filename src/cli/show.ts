@@ -9,7 +9,10 @@ import {
   pluralize,
   wrapText,
 } from "./formatting.js";
-import { isArchivedTask } from "../core/task-service.js";
+import {
+  compareTasksByPriorityAndCreated,
+  isArchivedTask,
+} from "../core/task-service.js";
 
 interface FormatTaskShowOptions {
   ancestors?: Task[];
@@ -125,11 +128,11 @@ function formatHierarchyTree(
   if (children.length > 0) {
     const childIndent = ancestors.length > 0 ? currentIndent + "    " : "";
 
-    // Sort by priority then completion status (pending first)
+    // Sort by priority, completion status (pending first), then created_at
     const sortedChildren = [...children].sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
       if (a.completed !== b.completed) return a.completed ? 1 : -1;
-      return 0;
+      return compareTasksByPriorityAndCreated(a, b);
     });
 
     for (let i = 0; i < sortedChildren.length; i++) {

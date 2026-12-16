@@ -8,11 +8,15 @@ export interface TreeDisplayOptions {
   truncateName?: number;
   /** Maximum terminal width for wrapping task names */
   maxWidth?: number;
+  /** Comparator for ordering sibling tasks (defaults to priority ascending) */
+  sortTasks?: (a: Task, b: Task) => number;
   /** Function to get blocker IDs for a task */
   getBlockedByIds?: (task: Task) => string[];
   /** Function to get GitHub issue for a task */
   getGithubIssue?: (task: Task) => number | undefined;
 }
+
+const defaultSortTasks = (a: Task, b: Task): number => a.priority - b.priority;
 
 interface PrintContext {
   childrenMap: Map<string, Task[]>;
@@ -25,7 +29,10 @@ interface PrintContext {
 /**
  * Build a map of parent ID to children that are in the section.
  */
-export function buildChildrenMap(sectionTasks: Task[]): Map<string, Task[]> {
+export function buildChildrenMap(
+  sectionTasks: Task[],
+  sortTasks: (a: Task, b: Task) => number = defaultSortTasks,
+): Map<string, Task[]> {
   const map = new Map<string, Task[]>();
   for (const task of sectionTasks) {
     if (!task.parent_id) continue;
@@ -37,9 +44,9 @@ export function buildChildrenMap(sectionTasks: Task[]): Map<string, Task[]> {
       map.set(task.parent_id, [task]);
     }
   }
-  // Sort children by priority within each group
+  // Sort children within each group
   for (const children of map.values()) {
-    children.sort((a, b) => a.priority - b.priority);
+    children.sort(sortTasks);
   }
   return map;
 }
@@ -104,8 +111,9 @@ export function printGroupedTasks(
   limit: number,
   options: TreeDisplayOptions = {},
 ): void {
+  const sortTasks = options.sortTasks ?? defaultSortTasks;
   const sectionTaskIds = new Set(sectionTasks.map((t) => t.id));
-  const childrenMap = buildChildrenMap(sectionTasks);
+  const childrenMap = buildChildrenMap(sectionTasks, sortTasks);
 
   const ctx: PrintContext = {
     childrenMap,
@@ -132,8 +140,8 @@ export function printGroupedTasks(
     orphans.push(task);
   }
 
-  // Sort root tasks by priority and print them
-  rootTasks.sort((a, b) => a.priority - b.priority);
+  // Sort root tasks and print them
+  rootTasks.sort(sortTasks);
   for (const task of rootTasks) {
     if (ctx.count >= limit) break;
     printTaskWithChildren(task, ctx, "");
@@ -171,7 +179,7 @@ export function printGroupedTasks(
   for (const [rootAncestorId, groupOrphans] of orphansByRootAncestor) {
     if (ctx.count >= limit) break;
 
-    groupOrphans.sort((a, b) => a.priority - b.priority);
+    groupOrphans.sort(sortTasks);
     const remainingOrphans = groupOrphans.filter((o) => !ctx.printed.has(o.id));
     if (remainingOrphans.length === 0) continue;
 
