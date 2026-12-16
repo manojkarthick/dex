@@ -1,7 +1,7 @@
 import type { ArchivedTask, Task } from "../types.js";
 import type { CliOptions } from "./utils.js";
 import { createService } from "./utils.js";
-import { colors } from "./colors.js";
+import { colors, getTerminalWidth } from "./colors.js";
 import {
   getBooleanFlag,
   getStringFlag,
@@ -11,16 +11,13 @@ import {
 import {
   formatBreadcrumb,
   formatTask,
+  formatTreeLine,
   pluralize,
-  truncateText,
 } from "./formatting.js";
 import { printGroupedTasks } from "./tree-display.js";
 import { getGitHubIssueNumber } from "../core/github/index.js";
 import { getIncompleteBlockerIds } from "../core/task-relationships.js";
 import { TaskService } from "../core/task-service.js";
-
-// Max name length for list view (to keep tree readable)
-const LIST_NAME_MAX_LENGTH = 60;
 
 /**
  * Get GitHub issue number for a task, walking up the parent chain if needed.
@@ -50,6 +47,7 @@ function printTaskTree(
   parentId: string | null,
   prefix: string = "",
   isRoot: boolean = true,
+  maxWidth: number = getTerminalWidth(),
 ): void {
   const children = tasks
     .filter((t) => t.parent_id === parentId)
@@ -58,6 +56,7 @@ function printTaskTree(
   for (let i = 0; i < children.length; i++) {
     const task = children[i];
     const isLast = i === children.length - 1;
+    const hasChildren = tasks.some((t) => t.parent_id === task.id);
     const blockedByIds = getIncompleteBlockerIds(allTasks, task);
     const githubIssue = getGithubIssueFromAncestors(task, allTasks);
 
@@ -65,12 +64,13 @@ function printTaskTree(
       // Root level tasks: no tree connectors
       console.log(
         formatTask(task, {
-          truncateName: LIST_NAME_MAX_LENGTH,
+          hasChildren,
+          maxWidth,
           blockedByIds,
           githubIssue,
         }),
       );
-      printTaskTree(tasks, allTasks, task.id, "", false);
+      printTaskTree(tasks, allTasks, task.id, "", false, maxWidth);
     } else {
       // Child tasks: use tree connectors
       const connector = isLast ? "└── " : "├── ";
@@ -78,12 +78,13 @@ function printTaskTree(
       console.log(
         formatTask(task, {
           treePrefix: prefix + connector,
-          truncateName: LIST_NAME_MAX_LENGTH,
+          hasChildren,
+          maxWidth,
           blockedByIds,
           githubIssue,
         }),
       );
-      printTaskTree(tasks, allTasks, task.id, childPrefix, false);
+      printTaskTree(tasks, allTasks, task.id, childPrefix, false, maxWidth);
     }
   }
 }
@@ -276,6 +277,7 @@ ${colors.bold}EXAMPLES:${colors.reset}
 
   // Use flat mode only when explicitly requested
   const useFlat = getBooleanFlag(flags, "flat");
+  const maxWidth = getTerminalWidth();
 
   if (useFlat) {
     // Explicit flat mode: simple list with no grouping
@@ -284,7 +286,7 @@ ${colors.bold}EXAMPLES:${colors.reset}
       const githubIssue = getGithubIssueFromAncestors(task, allTasks);
       console.log(
         formatTask(task, {
-          truncateName: LIST_NAME_MAX_LENGTH,
+          maxWidth,
           blockedByIds,
           githubIssue,
         }),
@@ -293,25 +295,29 @@ ${colors.bold}EXAMPLES:${colors.reset}
   } else if (hasFilter) {
     // Filtered results: group by parent (like dex status)
     printGroupedTasks(filteredTasks, allTasks, filteredTasks.length, {
-      truncateName: LIST_NAME_MAX_LENGTH,
+      maxWidth,
       getBlockedByIds: (task) => getIncompleteBlockerIds(allTasks, task),
       getGithubIssue: (task) => getGithubIssueFromAncestors(task, allTasks),
     });
   } else if (subtreeRoot) {
     // Subtree view: show the root task, then its children as a tree
+    const hasChildren = filteredTasks.some(
+      (t) => t.parent_id === subtreeRoot.id,
+    );
     const blockedByIds = getIncompleteBlockerIds(allTasks, subtreeRoot);
     const githubIssue = getGithubIssueFromAncestors(subtreeRoot, allTasks);
     console.log(
       formatTask(subtreeRoot, {
-        truncateName: LIST_NAME_MAX_LENGTH,
+        hasChildren,
+        maxWidth,
         blockedByIds,
         githubIssue,
       }),
     );
-    printTaskTree(filteredTasks, allTasks, subtreeRoot.id, "", false);
+    printTaskTree(filteredTasks, allTasks, subtreeRoot.id, "", false, maxWidth);
   } else {
     // Full tree view: show all root-level tasks
-    printTaskTree(filteredTasks, allTasks, null, "");
+    printTaskTree(filteredTasks, allTasks, null, "", true, maxWidth);
   }
 }
 
@@ -334,9 +340,10 @@ function collectSubtreeIds(
 /**
  * Format an archived task for display.
  */
-function formatArchivedTask(task: ArchivedTask): string {
-  const name = truncateText(task.name, LIST_NAME_MAX_LENGTH);
-
+function formatArchivedTask(
+  task: ArchivedTask,
+  maxWidth: number = getTerminalWidth(),
+): string {
   const childCount = task.archived_children.length;
   const childInfo =
     childCount > 0
@@ -348,7 +355,15 @@ function formatArchivedTask(task: ArchivedTask): string {
     ? ` ${colors.blue}[GH-${githubIssue}]${colors.reset}`
     : "";
 
-  return `${colors.green}[x]${colors.reset} ${colors.bold}${task.id}${colors.reset}${githubIndicator}: ${name}${childInfo} ${colors.dim}(ARCHIVED)${colors.reset}`;
+  const header = `${colors.green}[x]${colors.reset} ${colors.bold}${task.id}${colors.reset}${githubIndicator}: `;
+  const suffix = `${childInfo} ${colors.dim}(ARCHIVED)${colors.reset}`;
+
+  return formatTreeLine({
+    header,
+    text: task.name,
+    maxWidth,
+    suffix,
+  });
 }
 
 /**

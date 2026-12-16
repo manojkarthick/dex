@@ -99,18 +99,16 @@ For full CLI reference including blockers, see [cli-reference.md](cli-reference.
 Tasks have two text fields:
 
 - **Name**: Brief one-line summary (shown in `dex list`)
-- **Description**: Full details - requirements, approach, acceptance criteria (shown with `--full`)
-
-When you run `dex show <id>`, the description may be truncated. The CLI will hint at `--full` if there's more content.
+- **Description**: Full details - requirements, approach, acceptance criteria (shown in `dex show <id>`)
 
 ### Gathering Context
 
 When picking up a task, gather all relevant context:
 
 ```bash
-dex show <id> --full              # Full task details
-dex show <parent-id> --full       # Parent context (if applicable)
-dex show <blocker-id> --full      # What blockers accomplished
+dex show <id>                     # Full task details
+dex show <parent-id>              # Parent context (if applicable)
+dex show <blocker-id>             # What blockers accomplished
 ```
 
 Before starting, verify you can answer:

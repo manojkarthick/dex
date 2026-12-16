@@ -1,11 +1,13 @@
 import type { Task } from "../types.js";
 import { collectAncestors } from "../core/task-relationships.js";
 import { colors } from "./colors.js";
-import { formatTask, truncateText } from "./formatting.js";
+import { formatTask, formatTreeLine, truncateText } from "./formatting.js";
 
 export interface TreeDisplayOptions {
   /** Maximum length to truncate task names */
   truncateName?: number;
+  /** Maximum terminal width for wrapping task names */
+  maxWidth?: number;
   /** Function to get blocker IDs for a task */
   getBlockedByIds?: (task: Task) => string[];
   /** Function to get GitHub issue for a task */
@@ -63,21 +65,24 @@ function printTaskWithChildren(
   const blockedByIds = ctx.options.getBlockedByIds?.(task) || [];
   const githubIssue = ctx.options.getGithubIssue?.(task);
 
+  // Determine children that will be printed under this task
+  const children = (ctx.childrenMap.get(task.id) || []).filter(
+    (c) => !ctx.printed.has(c.id),
+  );
+  const hasChildren = children.length > 0 && ctx.count + 1 < ctx.limit;
+
   console.log(
     formatTask(task, {
       treePrefix: prefix,
+      hasChildren,
       truncateName: ctx.options.truncateName,
+      maxWidth: ctx.options.maxWidth,
       blockedByIds,
       githubIssue,
     }),
   );
   ctx.printed.add(task.id);
   ctx.count++;
-
-  // Print children that are in the section
-  const children = (ctx.childrenMap.get(task.id) || []).filter(
-    (c) => !ctx.printed.has(c.id),
-  );
 
   for (let i = 0; i < children.length && ctx.count < ctx.limit; i++) {
     const isLast = i === children.length - 1 || ctx.count + 1 >= ctx.limit;
@@ -244,14 +249,22 @@ function printDimmedAncestorTree(
   const ancestor = taskById.get(nodeId);
   if (!ancestor) return;
 
-  const truncateLength = ctx.options.truncateName ?? 50;
-  const ancestorName = truncateText(ancestor.name, truncateLength);
+  const children = orphanChildrenMap.get(nodeId) || [];
+  const ancestorName = ctx.options.truncateName
+    ? truncateText(ancestor.name, ctx.options.truncateName)
+    : ancestor.name;
   const ancestorIcon = ancestor.completed ? "[x]" : "[ ]";
   console.log(
-    `${prefix}${colors.dim}${ancestorIcon} ${ancestor.id}: ${ancestorName}${colors.reset}`,
+    formatTreeLine({
+      header: `${prefix}${colors.dim}${ancestorIcon} ${ancestor.id}: ${colors.reset}`,
+      text: ancestorName,
+      treePrefix: prefix,
+      hasChildren: children.length > 0,
+      maxWidth: ctx.options.maxWidth,
+      textStyle: { start: colors.dim, end: colors.reset },
+    }),
   );
 
-  const children = orphanChildrenMap.get(nodeId) || [];
   const continuationPrefix = getContinuationPrefix(prefix);
 
   for (let i = 0; i < children.length && ctx.count < ctx.limit; i++) {

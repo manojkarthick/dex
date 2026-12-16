@@ -70,9 +70,9 @@ describe("edit command", () => {
     const out = output.stdout.join("\n");
     expect(out).toContain("Updated");
 
-    // Verify description was updated by showing with verbose flag
+    // Verify description was updated
     output.stdout.length = 0;
-    await runCli(["show", taskId!, "--full"], { storage });
+    await runCli(["show", taskId!], { storage });
     const showOut = output.stdout.join("\n");
     expect(showOut).toContain("New description details");
   });
@@ -249,7 +249,7 @@ describe("edit command", () => {
     output.stdout.length = 0;
 
     // Verify context was updated
-    await runCli(["show", taskId!, "--full"], { storage });
+    await runCli(["show", taskId!], { storage });
     const showOut = output.stdout.join("\n");
     expect(showOut).toContain("New ctx");
   });

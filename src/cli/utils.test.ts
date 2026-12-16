@@ -6,7 +6,7 @@ import {
   getStringFlag,
   getBooleanFlag,
 } from "./args.js";
-import { formatAge, truncateText } from "./formatting.js";
+import { formatAge, formatTreeLine, truncateText } from "./formatting.js";
 import { stripAnsi } from "./colors.js";
 
 describe("parseArgs", () => {
@@ -43,7 +43,10 @@ describe("parseArgs", () => {
   });
 
   it("handles mixed positional and flags", () => {
-    const result = parseArgs(["task1", "-d", "desc", "--verbose", "task2"], flagDefs);
+    const result = parseArgs(
+      ["task1", "-d", "desc", "--verbose", "task2"],
+      flagDefs,
+    );
     expect(result.positional).toEqual(["task1", "task2"]);
     expect(result.flags.description).toBe("desc");
     expect(result.flags.verbose).toBe(true);
@@ -93,12 +96,16 @@ describe("formatAge", () => {
   });
 
   it("formats hours ago", () => {
-    const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    const threeHoursAgo = new Date(
+      Date.now() - 3 * 60 * 60 * 1000,
+    ).toISOString();
     expect(formatAge(threeHoursAgo)).toBe("3h ago");
   });
 
   it("formats days ago", () => {
-    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const twoDaysAgo = new Date(
+      Date.now() - 2 * 24 * 60 * 60 * 1000,
+    ).toISOString();
     expect(formatAge(twoDaysAgo)).toBe("2d ago");
   });
 
@@ -177,5 +184,66 @@ describe("stripAnsi", () => {
 
   it("leaves plain text unchanged", () => {
     expect(stripAnsi("plain text")).toBe("plain text");
+  });
+});
+
+describe("formatTreeLine", () => {
+  it("keeps short titles on one line", () => {
+    const result = formatTreeLine({
+      header: "[ ] abc12345: ",
+      text: "Short title",
+      maxWidth: 80,
+    });
+    expect(result).toBe("[ ] abc12345: Short title");
+  });
+
+  it("wraps long titles and preserves tree guides for siblings and children", () => {
+    const result = formatTreeLine({
+      header: "├── [ ] def67890: ",
+      text: "Build OAuth2 PKCE flow and wire up token refresh middleware for the API gateway",
+      treePrefix: "├── ",
+      hasChildren: true,
+      maxWidth: 60,
+    });
+
+    const lines = result.split("\n");
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines[0]).toBe(
+      "├── [ ] def67890: Build OAuth2 PKCE flow and wire up token",
+    );
+    expect(lines[1]).toBe(
+      "│   │             refresh middleware for the API gateway",
+    );
+  });
+
+  it("omits child vertical guide when node has no children", () => {
+    const result = formatTreeLine({
+      header: "└── [ ] jkl22222: ",
+      text: "Update client SDK documentation and migration guide for v2 endpoints",
+      treePrefix: "└── ",
+      hasChildren: false,
+      maxWidth: 60,
+    });
+
+    const lines = result.split("\n");
+    expect(lines[0]).toBe(
+      "└── [ ] jkl22222: Update client SDK documentation and",
+    );
+    expect(lines[1]).toBe("                  migration guide for v2 endpoints");
+  });
+
+  it("falls back to compact indent on narrow terminals with long headers", () => {
+    const result = formatTreeLine({
+      header: "│   ├── [ ] abcd1234 [p2] [B: xyz12345]: ",
+      text: "Authentication middleware refactor for all v2 gateway endpoints",
+      treePrefix: "│   ├── ",
+      hasChildren: true,
+      maxWidth: 50,
+    });
+
+    const lines = result.split("\n");
+    expect(lines[0]).toBe("│   ├── [ ] abcd1234 [p2] [B: xyz12345]:");
+    expect(lines[1]).toBe("│   │   │   Authentication middleware refactor for");
+    expect(lines[2]).toBe("│   │   │   all v2 gateway endpoints");
   });
 });

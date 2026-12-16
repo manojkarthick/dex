@@ -4,9 +4,21 @@ import { colors, stripAnsi } from "./colors.js";
 export interface FormatTaskOptions {
   verbose?: boolean;
   treePrefix?: string;
+  hasChildren?: boolean;
   truncateName?: number;
+  maxWidth?: number;
   blockedByIds?: string[]; // IDs of incomplete tasks blocking this one
   githubIssue?: number; // GitHub issue number if linked (directly or via ancestor)
+}
+
+export interface FormatTreeLineOptions {
+  header: string;
+  text: string;
+  treePrefix?: string;
+  hasChildren?: boolean;
+  maxWidth?: number;
+  suffix?: string;
+  textStyle?: { start: string; end: string };
 }
 
 export interface TaskStatusDisplay {
@@ -130,6 +142,126 @@ export function truncateText(text: string, maxLength: number): string {
   return text.slice(0, maxLength - 3) + "...";
 }
 
+const MIN_WRAPPED_TITLE_WIDTH = 20;
+
+/**
+ * Format a single tree item line, wrapping long text to fit within `maxWidth`
+ * while preserving tree connector guides (`│`) on continuation lines.
+ */
+export function formatTreeLine(options: FormatTreeLineOptions): string {
+  const {
+    header,
+    text,
+    treePrefix = "",
+    hasChildren = false,
+    maxWidth,
+    suffix = "",
+    textStyle,
+  } = options;
+
+  const styleLine = (line: string): string =>
+    textStyle && line ? `${textStyle.start}${line}${textStyle.end}` : line;
+
+  if (!maxWidth) {
+    return `${header}${styleLine(text)}${suffix}`;
+  }
+
+  const headerWidth = stripAnsi(header).length;
+  const textWidth = stripAnsi(text).length;
+  const suffixWidth = stripAnsi(suffix).length;
+
+  if (
+    !text.includes("\n") &&
+    headerWidth + textWidth + suffixWidth <= maxWidth
+  ) {
+    return `${header}${styleLine(text)}${suffix}`;
+  }
+
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return `${header}${suffix}`;
+  }
+
+  const treeContinuation = treePrefix
+    .replace(/├── $/, "│   ")
+    .replace(/└── $/, "    ");
+  const childGuide = hasChildren ? "│" : "";
+  const guide = treeContinuation + childGuide;
+  const firstLineWidth = maxWidth - headerWidth;
+
+  let continuationIndent: string;
+  let continuationWidth: number;
+  let startOnNextLine = false;
+
+  if (firstLineWidth >= MIN_WRAPPED_TITLE_WIDTH) {
+    continuationIndent =
+      guide + " ".repeat(Math.max(0, headerWidth - guide.length));
+    continuationWidth = firstLineWidth;
+  } else {
+    continuationIndent = treeContinuation + (hasChildren ? "│   " : "    ");
+    continuationWidth = Math.max(
+      MIN_WRAPPED_TITLE_WIDTH,
+      maxWidth - continuationIndent.length,
+    );
+    startOnNextLine = true;
+  }
+
+  const wrappedLines: string[] = [];
+  let lineLimit = startOnNextLine ? continuationWidth : firstLineWidth;
+  if (startOnNextLine) {
+    wrappedLines.push("");
+  }
+
+  let currentLine = "";
+  let currentVisibleLen = 0;
+
+  for (const word of words) {
+    const wordLen = stripAnsi(word).length;
+    const spaceLen = currentLine.length > 0 ? 1 : 0;
+
+    if (currentVisibleLen + spaceLen + wordLen <= lineLimit) {
+      currentLine += (spaceLen ? " " : "") + word;
+      currentVisibleLen += spaceLen + wordLen;
+    } else if (currentLine.length > 0) {
+      wrappedLines.push(currentLine);
+      lineLimit = continuationWidth;
+      currentLine = word;
+      currentVisibleLen = wordLen;
+    } else {
+      wrappedLines.push(word);
+      lineLimit = continuationWidth;
+      currentLine = "";
+      currentVisibleLen = 0;
+    }
+  }
+
+  if (currentLine.length > 0) {
+    wrappedLines.push(currentLine);
+  }
+
+  const outputLines: string[] = [];
+  const firstText = wrappedLines[0] ?? "";
+  outputLines.push(
+    firstText ? `${header}${styleLine(firstText)}` : header.trimEnd(),
+  );
+
+  for (let i = 1; i < wrappedLines.length; i++) {
+    outputLines.push(`${continuationIndent}${styleLine(wrappedLines[i])}`);
+  }
+
+  if (suffix) {
+    const lastIdx = outputLines.length - 1;
+    const lastVisibleLen = stripAnsi(outputLines[lastIdx]).length;
+    if (lastVisibleLen + suffixWidth <= maxWidth) {
+      outputLines[lastIdx] += suffix;
+    } else {
+      outputLines.push(`${continuationIndent}${suffix.trimStart()}`);
+    }
+  }
+
+  return outputLines.join("\n");
+}
+
 export function formatTask(
   task: Task,
   options: FormatTaskOptions = {},
@@ -137,7 +269,9 @@ export function formatTask(
   const {
     verbose = false,
     treePrefix = "",
+    hasChildren = false,
     truncateName,
+    maxWidth,
     blockedByIds,
     githubIssue,
   } = options;
@@ -167,8 +301,16 @@ export function formatTask(
   }
 
   const name = truncateName ? truncateText(task.name, truncateName) : task.name;
+  const header = `${treePrefix}${statusColor}${statusIcon}${colors.reset} ${colors.bold}${task.id}${colors.reset}${priority}${blockedIndicator}${githubIndicator}: `;
 
-  let output = `${treePrefix}${statusColor}${statusIcon}${colors.reset} ${colors.bold}${task.id}${colors.reset}${priority}${blockedIndicator}${githubIndicator}: ${name}${completionAge}`;
+  let output = formatTreeLine({
+    header,
+    text: name,
+    treePrefix,
+    hasChildren,
+    maxWidth,
+    suffix: completionAge,
+  });
 
   if (verbose) {
     const labelWidth = 12;

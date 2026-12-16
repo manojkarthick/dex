@@ -49,6 +49,34 @@ describe("show command", () => {
     expect(out).toContain("Detailed context here");
   });
 
+  it("displays long description and result in full by default", async () => {
+    const longDescription =
+      "Requirement details: " +
+      "alpha beta gamma delta ".repeat(20) +
+      "FINAL_DESC_MARKER";
+    const longResult =
+      "Completion summary: " +
+      "one two three four ".repeat(20) +
+      "FINAL_RESULT_MARKER";
+
+    await runCli(
+      ["create", "-n", "Long content task", "--description", longDescription],
+      { storage },
+    );
+    const taskId = output.stdout.join("\n").match(TASK_ID_REGEX)?.[1];
+    expect(taskId).toBeDefined();
+
+    await runCli(["complete", taskId!, "--result", longResult], { storage });
+
+    output.stdout.length = 0;
+    await runCli(["show", taskId!], { storage });
+
+    const out = output.stdout.join("\n");
+    expect(out).toContain("FINAL_DESC_MARKER");
+    expect(out).toContain("FINAL_RESULT_MARKER");
+    expect(out).not.toContain("--full");
+  });
+
   it("fails for nonexistent task", async () => {
     await expect(runCli(["show", "nonexist"], { storage })).rejects.toThrow(
       "process.exit",
@@ -408,7 +436,7 @@ describe("show command", () => {
       expect(parsed.archived_at).toBeDefined();
     });
 
-    it("shows full archived task details with --full flag", async () => {
+    it("shows full archived task details by default without truncation", async () => {
       const archiveStorage = new ArchiveStorage({
         path: storage.getIdentifier(),
       });
@@ -417,15 +445,18 @@ describe("show command", () => {
           id: "full1234",
           name: "Full details task",
           description:
-            "This is a very long description that might be truncated in normal view but should show in full with the --full flag",
+            "This is a very long description " +
+            "with lots of context details ".repeat(15) +
+            "that should show in full by default",
         }),
       ]);
 
-      await runCli(["show", "full1234", "--full"], { storage });
+      await runCli(["show", "full1234"], { storage });
 
       const out = output.stdout.join("\n");
       expect(out).toContain("Full details task");
-      expect(out).toContain("should show in full");
+      expect(out).toContain("should show in full by default");
+      expect(out).not.toContain("--full");
     });
 
     it("prefers active task over archived task with same ID", async () => {

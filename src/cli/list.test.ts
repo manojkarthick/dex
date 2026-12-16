@@ -337,6 +337,52 @@ describe("list command", () => {
     expect(out).toContain("[GH-456]");
   });
 
+  it("shows complete wrapped titles without truncating at 60 chars", async () => {
+    const prevColumns = process.env.COLUMNS;
+    process.env.COLUMNS = "70";
+    try {
+      const longParentName =
+        "Implement comprehensive authentication and session management across all microservices";
+      const longChildName =
+        "Build OAuth2 PKCE flow and wire up token refresh middleware for the API gateway";
+
+      await runCli(["create", "-n", longParentName, "--description", "ctx"], {
+        storage,
+      });
+      const parentId = output.stdout.join("\n").match(TASK_ID_REGEX)?.[1];
+      expect(parentId).toBeDefined();
+
+      await runCli(
+        [
+          "create",
+          "-n",
+          longChildName,
+          "--description",
+          "ctx",
+          "--parent",
+          parentId!,
+        ],
+        { storage },
+      );
+
+      output.stdout.length = 0;
+      await runCli(["list"], { storage });
+
+      const out = output.stdout.join("\n");
+      expect(out).not.toContain("...");
+      expect(out).toContain("across all microservices");
+      expect(out).toContain("for the API gateway");
+      // Continuation line of parent with child keeps the │ tree connector
+      expect(out).toMatch(/^│\s+/m);
+    } finally {
+      if (prevColumns === undefined) {
+        delete process.env.COLUMNS;
+      } else {
+        process.env.COLUMNS = prevColumns;
+      }
+    }
+  });
+
   describe("--archived flag", () => {
     it("lists archived tasks with --archived flag", async () => {
       // Add archived task directly to archive storage
