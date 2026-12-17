@@ -88,7 +88,7 @@ complete -c dex -n "contains -- list (commandline -opc); or contains -- ls (comm
 complete -c dex -n "contains -- list (commandline -opc); or contains -- ls (commandline -opc)" -s h -l help -d "Show help"
 
 # show flags
-complete -c dex -n "contains -- show (commandline -opc)" -l full -d "Show full description and result"
+complete -c dex -n "contains -- show (commandline -opc)" -s e -l expand -d "Show ancestor descriptions"
 complete -c dex -n "contains -- show (commandline -opc)" -l json -d "Output as JSON"
 complete -c dex -n "contains -- show (commandline -opc)" -s h -l help -d "Show help"
 

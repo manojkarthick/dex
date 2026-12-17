@@ -55,7 +55,6 @@ _dex() {
                         show)
                             _arguments \\
                                 '(-e --expand)'{-e,--expand}'[Show ancestor descriptions]' \\
-                                '(-f --full)'{-f,--full}'[Show full description and result]' \\
                                 '--json[Output as JSON]' \\
                                 '(-h --help)'{-h,--help}'[Show help]'
                             ;;

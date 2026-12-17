@@ -1,16 +1,22 @@
 import type { Task } from "../types.js";
 import { collectAncestors } from "../core/task-relationships.js";
 import { colors } from "./colors.js";
-import { formatTask, truncateText } from "./formatting.js";
+import { formatTask, formatTreeLine, truncateText } from "./formatting.js";
 
 export interface TreeDisplayOptions {
   /** Maximum length to truncate task names */
   truncateName?: number;
+  /** Maximum terminal width for wrapping task names */
+  maxWidth?: number;
+  /** Comparator for ordering sibling tasks (defaults to priority ascending) */
+  sortTasks?: (a: Task, b: Task) => number;
   /** Function to get blocker IDs for a task */
   getBlockedByIds?: (task: Task) => string[];
   /** Function to get GitHub issue for a task */
   getGithubIssue?: (task: Task) => number | undefined;
 }
+
+const defaultSortTasks = (a: Task, b: Task): number => a.priority - b.priority;
 
 interface PrintContext {
   childrenMap: Map<string, Task[]>;
@@ -23,7 +29,10 @@ interface PrintContext {
 /**
  * Build a map of parent ID to children that are in the section.
  */
-export function buildChildrenMap(sectionTasks: Task[]): Map<string, Task[]> {
+export function buildChildrenMap(
+  sectionTasks: Task[],
+  sortTasks: (a: Task, b: Task) => number = defaultSortTasks,
+): Map<string, Task[]> {
   const map = new Map<string, Task[]>();
   for (const task of sectionTasks) {
     if (!task.parent_id) continue;
@@ -35,9 +44,9 @@ export function buildChildrenMap(sectionTasks: Task[]): Map<string, Task[]> {
       map.set(task.parent_id, [task]);
     }
   }
-  // Sort children by priority within each group
+  // Sort children within each group
   for (const children of map.values()) {
-    children.sort((a, b) => a.priority - b.priority);
+    children.sort(sortTasks);
   }
   return map;
 }
@@ -63,21 +72,24 @@ function printTaskWithChildren(
   const blockedByIds = ctx.options.getBlockedByIds?.(task) || [];
   const githubIssue = ctx.options.getGithubIssue?.(task);
 
+  // Determine children that will be printed under this task
+  const children = (ctx.childrenMap.get(task.id) || []).filter(
+    (c) => !ctx.printed.has(c.id),
+  );
+  const hasChildren = children.length > 0 && ctx.count + 1 < ctx.limit;
+
   console.log(
     formatTask(task, {
       treePrefix: prefix,
+      hasChildren,
       truncateName: ctx.options.truncateName,
+      maxWidth: ctx.options.maxWidth,
       blockedByIds,
       githubIssue,
     }),
   );
   ctx.printed.add(task.id);
   ctx.count++;
-
-  // Print children that are in the section
-  const children = (ctx.childrenMap.get(task.id) || []).filter(
-    (c) => !ctx.printed.has(c.id),
-  );
 
   for (let i = 0; i < children.length && ctx.count < ctx.limit; i++) {
     const isLast = i === children.length - 1 || ctx.count + 1 >= ctx.limit;
@@ -99,8 +111,9 @@ export function printGroupedTasks(
   limit: number,
   options: TreeDisplayOptions = {},
 ): void {
+  const sortTasks = options.sortTasks ?? defaultSortTasks;
   const sectionTaskIds = new Set(sectionTasks.map((t) => t.id));
-  const childrenMap = buildChildrenMap(sectionTasks);
+  const childrenMap = buildChildrenMap(sectionTasks, sortTasks);
 
   const ctx: PrintContext = {
     childrenMap,
@@ -127,8 +140,8 @@ export function printGroupedTasks(
     orphans.push(task);
   }
 
-  // Sort root tasks by priority and print them
-  rootTasks.sort((a, b) => a.priority - b.priority);
+  // Sort root tasks and print them
+  rootTasks.sort(sortTasks);
   for (const task of rootTasks) {
     if (ctx.count >= limit) break;
     printTaskWithChildren(task, ctx, "");
@@ -166,7 +179,7 @@ export function printGroupedTasks(
   for (const [rootAncestorId, groupOrphans] of orphansByRootAncestor) {
     if (ctx.count >= limit) break;
 
-    groupOrphans.sort((a, b) => a.priority - b.priority);
+    groupOrphans.sort(sortTasks);
     const remainingOrphans = groupOrphans.filter((o) => !ctx.printed.has(o.id));
     if (remainingOrphans.length === 0) continue;
 
@@ -244,14 +257,22 @@ function printDimmedAncestorTree(
   const ancestor = taskById.get(nodeId);
   if (!ancestor) return;
 
-  const truncateLength = ctx.options.truncateName ?? 50;
-  const ancestorName = truncateText(ancestor.name, truncateLength);
+  const children = orphanChildrenMap.get(nodeId) || [];
+  const ancestorName = ctx.options.truncateName
+    ? truncateText(ancestor.name, ctx.options.truncateName)
+    : ancestor.name;
   const ancestorIcon = ancestor.completed ? "[x]" : "[ ]";
   console.log(
-    `${prefix}${colors.dim}${ancestorIcon} ${ancestor.id}: ${ancestorName}${colors.reset}`,
+    formatTreeLine({
+      header: `${prefix}${colors.dim}${ancestorIcon} ${ancestor.id}: ${colors.reset}`,
+      text: ancestorName,
+      treePrefix: prefix,
+      hasChildren: children.length > 0,
+      maxWidth: ctx.options.maxWidth,
+      textStyle: { start: colors.dim, end: colors.reset },
+    }),
   );
 
-  const children = orphanChildrenMap.get(nodeId) || [];
   const continuationPrefix = getContinuationPrefix(prefix);
 
   for (let i = 0; i < children.length && ctx.count < ctx.limit; i++) {

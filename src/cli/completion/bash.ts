@@ -60,7 +60,7 @@ _dex_completion() {
                 flags="--all -a --completed -c --archived --blocked -b --ready -r --in-progress -i --query -q --flat -f --issue --commit --json --help -h"
                 ;;
             show)
-                flags="--expand -e --full -f --json --help -h"
+                flags="--expand -e --json --help -h"
                 ;;
             edit|update)
                 flags="--name -n --description -d --priority -p --parent --add-blocker --remove-blocker --help -h"

@@ -99,6 +99,26 @@ export interface ArchiveResult {
   archivedSize: number;
 }
 
+/**
+ * Compare tasks by priority ascending, then chronologically by created_at ascending
+ * (oldest first), with ID as a final deterministic tiebreaker.
+ */
+export function compareTasksByPriorityAndCreated(a: Task, b: Task): number {
+  if (a.priority !== b.priority) {
+    return a.priority - b.priority;
+  }
+  const timeA = Date.parse(a.created_at);
+  const timeB = Date.parse(b.created_at);
+  if (!Number.isNaN(timeA) && !Number.isNaN(timeB) && timeA !== timeB) {
+    return timeA - timeB;
+  }
+  const createdCmp = a.created_at.localeCompare(b.created_at);
+  if (createdCmp !== 0) {
+    return createdCmp;
+  }
+  return a.id.localeCompare(b.id);
+}
+
 export class TaskService {
   private storage: StorageEngine;
   private archiveStorage: ArchiveStorage | null;
@@ -620,7 +640,7 @@ export class TaskService {
       tasks = tasks.filter(isInProgress);
     }
 
-    return tasks.toSorted((a, b) => a.priority - b.priority);
+    return tasks.toSorted(compareTasksByPriorityAndCreated);
   }
 
   /**

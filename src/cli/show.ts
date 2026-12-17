@@ -1,45 +1,27 @@
 import type { ArchivedTask, GithubMetadata, Task } from "../types.js";
 import type { CliOptions } from "./utils.js";
 import { createService, exitIfTaskNotFound } from "./utils.js";
-import { colors, stripAnsi, terminalWidth } from "./colors.js";
+import { colors, getTerminalWidth } from "./colors.js";
 import { getBooleanFlag, parseArgs } from "./args.js";
 import {
+  formatTreeLine,
   getTaskStatusDisplay,
   pluralize,
-  truncateText,
   wrapText,
 } from "./formatting.js";
-import { isArchivedTask } from "../core/task-service.js";
-
-// Max name length for tree display
-const SHOW_TREE_NAME_MAX_LENGTH = 50;
-// Max characters before truncation for description/result fields
-const SHOW_TEXT_MAX_LENGTH = 300;
+import {
+  compareTasksByPriorityAndCreated,
+  isArchivedTask,
+} from "../core/task-service.js";
 
 interface FormatTaskShowOptions {
   ancestors?: Task[];
   children?: Task[];
   grandchildren?: Task[];
-  full?: boolean;
   expand?: boolean; // Show descriptions for ancestor tasks in tree
   blockedByTasks?: Task[]; // Tasks that block this one
   blocksTasks?: Task[]; // Tasks this one blocks
   ancestorGithub?: GithubMetadata; // GitHub metadata from first ancestor that has it
-}
-
-/**
- * Truncate text if needed and report whether truncation occurred.
- * Returns the (possibly truncated) text and a boolean indicating if it was truncated.
- */
-function truncateIfNeeded(
-  text: string,
-  maxLength: number,
-): { text: string; truncated: boolean } {
-  const visibleLength = stripAnsi(text).length;
-  if (visibleLength <= maxLength) {
-    return { text, truncated: false };
-  }
-  return { text: truncateText(text, maxLength), truncated: true };
 }
 
 /**
@@ -50,28 +32,39 @@ function formatTreeTask(
   options: {
     prefix?: string;
     isCurrent?: boolean;
-    truncateName?: number;
+    hasChildren?: boolean;
+    maxWidth?: number;
     childCount?: number;
   },
 ): string {
   const {
     prefix = "",
     isCurrent = false,
-    truncateName = SHOW_TREE_NAME_MAX_LENGTH,
+    hasChildren = false,
+    maxWidth = getTerminalWidth(),
     childCount,
   } = options;
 
   const { icon: statusIcon, color: statusColor } = getTaskStatusDisplay(task);
-  const name = truncateText(task.name, truncateName);
   const childInfo =
     childCount !== undefined && childCount > 0
       ? ` ${colors.dim}(${childCount} ${pluralize(childCount, "subtask")})${colors.reset}`
       : "";
 
-  if (isCurrent) {
-    return `${prefix}${statusColor}${statusIcon}${colors.reset} ${colors.bold}${task.id}${colors.reset}: ${name}${childInfo}  ${colors.cyan}← viewing${colors.reset}`;
-  }
-  return `${prefix}${statusColor}${statusIcon}${colors.reset} ${colors.dim}${task.id}${colors.reset}: ${name}${childInfo}`;
+  const idColor = isCurrent ? colors.bold : colors.dim;
+  const header = `${prefix}${statusColor}${statusIcon}${colors.reset} ${idColor}${task.id}${colors.reset}: `;
+  const suffix = isCurrent
+    ? `${childInfo}  ${colors.cyan}← viewing${colors.reset}`
+    : childInfo;
+
+  return formatTreeLine({
+    header,
+    text: task.name,
+    treePrefix: prefix,
+    hasChildren,
+    maxWidth,
+    suffix,
+  });
 }
 
 /**
@@ -82,9 +75,9 @@ function formatHierarchyTree(
   ancestors: Task[],
   children: Task[],
   grandchildren: Task[],
-  options: { expand?: boolean } = {},
+  options: { expand?: boolean; maxWidth?: number } = {},
 ): string[] {
-  const { expand = false } = options;
+  const { expand = false, maxWidth = getTerminalWidth() } = options;
   const lines: string[] = [];
 
   // Build the tree from root to current task
@@ -95,16 +88,24 @@ function formatHierarchyTree(
     const indent = isFirst ? "" : "    ".repeat(i - 1);
     const connector = isFirst ? "" : "└── ";
 
-    lines.push(formatTreeTask(ancestor, { prefix: indent + connector }));
+    lines.push(
+      formatTreeTask(ancestor, {
+        prefix: indent + connector,
+        hasChildren: true,
+        maxWidth,
+      }),
+    );
 
-    // If expand mode, show truncated description below the task line
+    // If expand mode, show description below the task line
     if (expand && ancestor.description) {
       const descIndent = indent + (isFirst ? "" : "    ") + "      ";
-      const truncatedDesc = truncateText(
-        ancestor.description,
-        SHOW_TEXT_MAX_LENGTH,
+      lines.push(
+        wrapText(
+          `${colors.dim}${ancestor.description}${colors.reset}`,
+          maxWidth,
+          descIndent,
+        ),
       );
-      lines.push(`${descIndent}${colors.dim}${truncatedDesc}${colors.reset}`);
     }
   }
 
@@ -117,6 +118,8 @@ function formatHierarchyTree(
     formatTreeTask(task, {
       prefix: currentPrefix,
       isCurrent: true,
+      hasChildren: children.length > 0,
+      maxWidth,
       childCount: children.length,
     }),
   );
@@ -125,11 +128,11 @@ function formatHierarchyTree(
   if (children.length > 0) {
     const childIndent = ancestors.length > 0 ? currentIndent + "    " : "";
 
-    // Sort by priority then completion status (pending first)
+    // Sort by priority, completion status (pending first), then created_at
     const sortedChildren = [...children].sort((a, b) => {
       if (a.priority !== b.priority) return a.priority - b.priority;
       if (a.completed !== b.completed) return a.completed ? 1 : -1;
-      return 0;
+      return compareTasksByPriorityAndCreated(a, b);
     });
 
     for (let i = 0; i < sortedChildren.length; i++) {
@@ -142,6 +145,8 @@ function formatHierarchyTree(
       lines.push(
         formatTreeTask(child, {
           prefix: childIndent + connector,
+          hasChildren: false,
+          maxWidth,
           childCount: childGrandchildren.length,
         }),
       );
@@ -162,13 +167,12 @@ export function formatTaskShow(
     ancestors = [],
     children = [],
     grandchildren = [],
-    full = false,
     expand = false,
     blockedByTasks = [],
     blocksTasks = [],
     ancestorGithub,
   } = options;
-  let wasTruncated = false;
+  const maxWidth = getTerminalWidth();
   const priority =
     task.priority !== 1
       ? ` ${colors.cyan}[p${task.priority}]${colors.reset}`
@@ -181,6 +185,7 @@ export function formatTaskShow(
     lines.push(
       ...formatHierarchyTree(task, ancestors, children, grandchildren, {
         expand,
+        maxWidth,
       }),
     );
     lines.push(""); // Blank line after tree
@@ -188,7 +193,11 @@ export function formatTaskShow(
     // No hierarchy - just show the task header
     const { icon: statusIcon, color: statusColor } = getTaskStatusDisplay(task);
     lines.push(
-      `${statusColor}${statusIcon}${colors.reset} ${colors.bold}${task.id}${colors.reset}${priority}: ${task.name}`,
+      formatTreeLine({
+        header: `${statusColor}${statusIcon}${colors.reset} ${colors.bold}${task.id}${colors.reset}${priority}: `,
+        text: task.name,
+        maxWidth,
+      }),
     );
     lines.push(""); // Blank line after header
   }
@@ -199,7 +208,11 @@ export function formatTaskShow(
     lines.push(`${colors.bold}${colors.red}Blocked by:${colors.reset}`);
     for (const blocker of incompleteBlockers) {
       lines.push(
-        `  ${colors.dim}•${colors.reset} ${colors.bold}${blocker.id}${colors.reset}: ${truncateText(blocker.name, 50)}`,
+        formatTreeLine({
+          header: `  ${colors.dim}•${colors.reset} ${colors.bold}${blocker.id}${colors.reset}: `,
+          text: blocker.name,
+          maxWidth,
+        }),
       );
     }
     lines.push(""); // Blank line after
@@ -211,7 +224,11 @@ export function formatTaskShow(
     lines.push(`${colors.bold}Blocks:${colors.reset}`);
     for (const blocked of incompleteBlocked) {
       lines.push(
-        `  ${colors.dim}•${colors.reset} ${colors.bold}${blocked.id}${colors.reset}: ${truncateText(blocked.name, 50)}`,
+        formatTreeLine({
+          header: `  ${colors.dim}•${colors.reset} ${colors.bold}${blocked.id}${colors.reset}: `,
+          text: blocked.name,
+          maxWidth,
+        }),
       );
     }
     lines.push(""); // Blank line after
@@ -220,24 +237,16 @@ export function formatTaskShow(
   // Description section with word wrapping
   const indent = "  ";
   lines.push(`${colors.bold}Description:${colors.reset}`);
-  const description = full
-    ? { text: task.description, truncated: false }
-    : truncateIfNeeded(task.description, SHOW_TEXT_MAX_LENGTH);
-  wasTruncated ||= description.truncated;
-  lines.push(wrapText(description.text, terminalWidth, indent));
+  lines.push(wrapText(task.description, maxWidth, indent));
 
   // Result section (if present) with word wrapping
   if (task.result) {
     lines.push(""); // Blank line before result
     lines.push(`${colors.bold}Result:${colors.reset}`);
-    const result = full
-      ? { text: task.result, truncated: false }
-      : truncateIfNeeded(task.result, SHOW_TEXT_MAX_LENGTH);
-    wasTruncated ||= result.truncated;
     lines.push(
       wrapText(
-        `${colors.green}${result.text}${colors.reset}`,
-        terminalWidth,
+        `${colors.green}${task.result}${colors.reset}`,
+        maxWidth,
         indent,
       ),
     );
@@ -294,7 +303,7 @@ export function formatTaskShow(
   // More Information section (navigation hints)
   const parentTask =
     ancestors.length > 0 ? ancestors[ancestors.length - 1] : null;
-  if (parentTask || children.length > 0 || wasTruncated) {
+  if (parentTask || children.length > 0) {
     lines.push("");
     lines.push(`${colors.bold}More Information:${colors.reset}`);
 
@@ -306,11 +315,6 @@ export function formatTaskShow(
     if (children.length > 0) {
       lines.push(
         `  ${colors.dim}•${colors.reset} View subtree: ${colors.cyan}dex list ${task.id}${colors.reset}`,
-      );
-    }
-    if (wasTruncated) {
-      lines.push(
-        `  ${colors.dim}•${colors.reset} View full content: ${colors.cyan}dex show ${task.id} --full${colors.reset}`,
       );
     }
   }
@@ -326,7 +330,6 @@ export async function showCommand(
     args,
     {
       json: { hasValue: false },
-      full: { short: "f", hasValue: false },
       expand: { short: "e", hasValue: false },
       help: { short: "h", hasValue: false },
     },
@@ -344,7 +347,6 @@ ${colors.bold}ARGUMENTS:${colors.reset}
 
 ${colors.bold}OPTIONS:${colors.reset}
   -e, --expand               Show descriptions for ancestor tasks in tree
-  -f, --full                 Show full description and result (no truncation)
   --json                     Output as JSON
   -h, --help                 Show this help message
 
@@ -366,7 +368,6 @@ ${colors.bold}EXAMPLES:${colors.reset}
   }
 
   const service = createService(options);
-  const full = getBooleanFlag(flags, "full");
   const expand = getBooleanFlag(flags, "expand");
   const jsonOutput = getBooleanFlag(flags, "json");
 
@@ -398,7 +399,7 @@ ${colors.bold}EXAMPLES:${colors.reset}
         continue;
       }
 
-      console.log(formatArchivedTaskShow(taskOrArchived, { full }));
+      console.log(formatArchivedTaskShow(taskOrArchived));
       continue;
     }
 
@@ -470,7 +471,6 @@ ${colors.bold}EXAMPLES:${colors.reset}
         ancestors,
         children,
         grandchildren,
-        full,
         expand,
         blockedByTasks,
         blocksTasks,
@@ -490,43 +490,32 @@ ${colors.bold}EXAMPLES:${colors.reset}
 /**
  * Format an archived task for the show view.
  */
-function formatArchivedTaskShow(
-  task: ArchivedTask,
-  options: { full?: boolean } = {},
-): string {
-  const { full = false } = options;
-  let wasTruncated = false;
+function formatArchivedTaskShow(task: ArchivedTask): string {
+  const maxWidth = getTerminalWidth();
   const lines: string[] = [];
 
   // Header with ARCHIVED badge
   lines.push(
-    `${colors.green}[x]${colors.reset} ${colors.bold}${task.id}${colors.reset}: ${task.name} ${colors.yellow}(ARCHIVED)${colors.reset}`,
+    formatTreeLine({
+      header: `${colors.green}[x]${colors.reset} ${colors.bold}${task.id}${colors.reset}: `,
+      text: task.name,
+      maxWidth,
+      suffix: ` ${colors.yellow}(ARCHIVED)${colors.reset}`,
+    }),
   );
   lines.push("");
 
   // Description section
   lines.push(`${colors.bold}Description:${colors.reset}`);
   const descriptionText = task.description || "(no description)";
-  const description = full
-    ? { text: descriptionText, truncated: false }
-    : truncateIfNeeded(descriptionText, SHOW_TEXT_MAX_LENGTH);
-  wasTruncated ||= description.truncated;
-  lines.push(wrapText(description.text, terminalWidth, "  "));
+  lines.push(wrapText(descriptionText, maxWidth, "  "));
 
   // Result section
   if (task.result) {
     lines.push("");
     lines.push(`${colors.bold}Result:${colors.reset}`);
-    const result = full
-      ? { text: task.result, truncated: false }
-      : truncateIfNeeded(task.result, SHOW_TEXT_MAX_LENGTH);
-    wasTruncated ||= result.truncated;
     lines.push(
-      wrapText(
-        `${colors.green}${result.text}${colors.reset}`,
-        terminalWidth,
-        "  ",
-      ),
+      wrapText(`${colors.green}${task.result}${colors.reset}`, maxWidth, "  "),
     );
   }
 
@@ -560,7 +549,11 @@ function formatArchivedTaskShow(
     );
     for (const child of task.archived_children) {
       lines.push(
-        `  ${colors.green}[x]${colors.reset} ${colors.dim}${child.id}${colors.reset}: ${truncateText(child.name, 50)}`,
+        formatTreeLine({
+          header: `  ${colors.green}[x]${colors.reset} ${colors.dim}${child.id}${colors.reset}: `,
+          text: child.name,
+          maxWidth,
+        }),
       );
     }
   }
@@ -576,15 +569,6 @@ function formatArchivedTaskShow(
   lines.push(
     `${"Archived:".padEnd(labelWidth)} ${colors.dim}${task.archived_at}${colors.reset}`,
   );
-
-  // More Information section
-  if (wasTruncated) {
-    lines.push("");
-    lines.push(`${colors.bold}More Information:${colors.reset}`);
-    lines.push(
-      `  ${colors.dim}•${colors.reset} View full content: ${colors.cyan}dex show ${task.id} --full${colors.reset}`,
-    );
-  }
 
   return lines.join("\n");
 }

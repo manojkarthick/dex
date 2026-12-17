@@ -483,6 +483,45 @@ describe("TaskService", () => {
       expect(tasks[2].name).toBe("Low priority");
     });
 
+    it("breaks priority ties chronologically by created_at ascending", async () => {
+      await service.create({
+        id: "aaa00003",
+        name: "Third created",
+        description: "Context",
+        priority: 1,
+        created_at: "2026-01-03T10:00:00.000Z",
+      });
+      await service.create({
+        id: "zzz00001",
+        name: "First created",
+        description: "Context",
+        priority: 1,
+        created_at: "2026-01-01T10:00:00.000Z",
+      });
+      await service.create({
+        id: "mmm00002",
+        name: "Second created",
+        description: "Context",
+        priority: 1,
+        created_at: "2026-01-02T12:00:00+02:00", // 10:00:00Z
+      });
+      await service.create({
+        id: "bbb00000",
+        name: "Lower priority older",
+        description: "Context",
+        priority: 2,
+        created_at: "2025-12-01T00:00:00.000Z",
+      });
+
+      const tasks = await service.list();
+      expect(tasks.map((t) => t.name)).toEqual([
+        "First created",
+        "Second created",
+        "Third created",
+        "Lower priority older",
+      ]);
+    });
+
     it("returns empty array when no tasks match", async () => {
       const tasks = await service.list();
       expect(tasks).toEqual([]);

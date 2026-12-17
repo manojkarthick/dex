@@ -337,6 +337,132 @@ describe("list command", () => {
     expect(out).toContain("[GH-456]");
   });
 
+  it("shows complete wrapped titles without truncating at 60 chars", async () => {
+    const prevColumns = process.env.COLUMNS;
+    process.env.COLUMNS = "70";
+    try {
+      const longParentName =
+        "Implement comprehensive authentication and session management across all microservices";
+      const longChildName =
+        "Build OAuth2 PKCE flow and wire up token refresh middleware for the API gateway";
+
+      await runCli(["create", "-n", longParentName, "--description", "ctx"], {
+        storage,
+      });
+      const parentId = output.stdout.join("\n").match(TASK_ID_REGEX)?.[1];
+      expect(parentId).toBeDefined();
+
+      await runCli(
+        [
+          "create",
+          "-n",
+          longChildName,
+          "--description",
+          "ctx",
+          "--parent",
+          parentId!,
+        ],
+        { storage },
+      );
+
+      output.stdout.length = 0;
+      await runCli(["list"], { storage });
+
+      const out = output.stdout.join("\n");
+      expect(out).not.toContain("...");
+      expect(out).toContain("across all microservices");
+      expect(out).toContain("for the API gateway");
+      // Continuation line of parent with child keeps the │ tree connector
+      expect(out).toMatch(/^│\s+/m);
+    } finally {
+      if (prevColumns === undefined) {
+        delete process.env.COLUMNS;
+      } else {
+        process.env.COLUMNS = prevColumns;
+      }
+    }
+  });
+
+  it("orders equal-priority tasks chronologically (oldest first) in tree, flat, and filtered views", async () => {
+    const baseTask = {
+      description: "ctx",
+      parent_id: null as string | null,
+      priority: 1,
+      completed: false,
+      result: null,
+      metadata: null,
+      updated_at: "2026-01-01T00:00:00.000Z",
+      started_at: null,
+      completed_at: null,
+      blockedBy: [] as string[],
+      blocks: [] as string[],
+      children: [] as string[],
+    };
+
+    // Intentionally assign IDs in reverse chronological order so ID sorting would invert them
+    storage.write({
+      tasks: [
+        {
+          ...baseTask,
+          id: "zzz00001",
+          name: "Root oldest",
+          created_at: "2026-01-01T10:00:00.000Z",
+          children: ["zzz00011", "aaa00012"],
+        },
+        {
+          ...baseTask,
+          id: "aaa00002",
+          name: "Root newest",
+          created_at: "2026-01-02T10:00:00.000Z",
+        },
+        {
+          ...baseTask,
+          id: "zzz00011",
+          name: "Child oldest",
+          parent_id: "zzz00001",
+          created_at: "2026-01-01T11:00:00.000Z",
+        },
+        {
+          ...baseTask,
+          id: "aaa00012",
+          name: "Child newest",
+          parent_id: "zzz00001",
+          created_at: "2026-01-01T12:00:00.000Z",
+        },
+      ],
+    });
+
+    // Tree view
+    await runCli(["list"], { storage });
+    let out = output.stdout.join("\n");
+    expect(out.indexOf("Root oldest")).toBeLessThan(out.indexOf("Root newest"));
+    expect(out.indexOf("Child oldest")).toBeLessThan(
+      out.indexOf("Child newest"),
+    );
+
+    // Flat view
+    output.stdout.length = 0;
+    await runCli(["list", "--flat"], { storage });
+    out = output.stdout.join("\n");
+    expect(out.indexOf("Root oldest")).toBeLessThan(
+      out.indexOf("Child oldest"),
+    );
+    expect(out.indexOf("Child oldest")).toBeLessThan(
+      out.indexOf("Child newest"),
+    );
+    expect(out.indexOf("Child newest")).toBeLessThan(
+      out.indexOf("Root newest"),
+    );
+
+    // Filtered grouped view
+    output.stdout.length = 0;
+    await runCli(["list", "Child"], { storage });
+    out = output.stdout.join("\n");
+    expect(out.indexOf("Child oldest")).toBeLessThan(
+      out.indexOf("Child newest"),
+    );
+  });
+
   describe("--archived flag", () => {
     it("lists archived tasks with --archived flag", async () => {
       // Add archived task directly to archive storage

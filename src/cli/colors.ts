@@ -2,7 +2,15 @@
 export const useColors = !process.env.NO_COLOR && process.stdout.isTTY;
 
 // Terminal width for text wrapping
-export const terminalWidth = process.stdout.columns || 80;
+export function getTerminalWidth(): number {
+  const envCols = process.env.COLUMNS ? parseInt(process.env.COLUMNS, 10) : NaN;
+  return (
+    process.stdout.columns ||
+    (Number.isFinite(envCols) && envCols > 0 ? envCols : 80)
+  );
+}
+
+export const terminalWidth = getTerminalWidth();
 
 // ANSI color codes (only used when colors are enabled)
 export const colors = {
