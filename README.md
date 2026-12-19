@@ -19,13 +19,13 @@ Task tracking for AI agents. Persistent memory for complex, multi-session work.
 Install dex globally:
 
 ```bash
-npm install -g @zeeg/dex
+npm install -g @manojkarthick/dex
 ```
 
 Or use the skills installer for your AI agent (Claude Code, OpenCode, Codex, Cursor):
 
 ```bash
-npx skills add dcramer/dex
+npx skills add manojkarthick/dex
 ```
 
 Use natural language or slash commands:
@@ -45,7 +45,7 @@ Use natural language or slash commands:
 ### Development Setup
 
 ```bash
-git clone git@github.com:dcramer/dex.git
+git clone git@github.com:manojkarthick/dex.git
 cd dex
 pnpm install && pnpm build
 pnpm link      # Makes 'dex' command available globally

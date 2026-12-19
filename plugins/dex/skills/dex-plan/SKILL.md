@@ -13,10 +13,10 @@ Use `dex` directly for all commands:
 dex <command>
 ```
 
-If `dex` is not on PATH, use `npx @zeeg/dex <command>` instead. Check once at the start:
+If `dex` is not on PATH, use `npx @manojkarthick/dex <command>` instead. Check once at the start:
 
 ```bash
-command -v dex &>/dev/null && echo "use: dex" || echo "use: npx @zeeg/dex"
+command -v dex &>/dev/null && echo "use: dex" || echo "use: npx @manojkarthick/dex"
 ```
 
 Use `/dex-plan` to convert any markdown planning document into a trackable dex task.

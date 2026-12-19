@@ -1,10 +1,13 @@
 {
-  "name": "@zeeg/dex",
-  "version": "0.16.0",
+  "name": "@manojkarthick/dex",
+  "version": "0.16.1",
   "description": "Task tracking tool with MCP server and CLI interfaces",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dcramer/dex"
+    "url": "https://github.com/manojkarthick/dex"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "license": "MIT",
   "type": "module",

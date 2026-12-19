@@ -7,10 +7,10 @@ description: Manage tasks via dex CLI. Use when breaking down complex work, trac
 
 ## Command Invocation
 
-Use `dex` directly for all commands. If not on PATH, use `npx @zeeg/dex` instead.
+Use `dex` directly for all commands. If not on PATH, use `npx @manojkarthick/dex` instead.
 
 ```bash
-command -v dex &>/dev/null && echo "use: dex" || echo "use: npx @zeeg/dex"
+command -v dex &>/dev/null && echo "use: dex" || echo "use: npx @manojkarthick/dex"
 ```
 
 ## Core Principle: Tickets, Not Todos
